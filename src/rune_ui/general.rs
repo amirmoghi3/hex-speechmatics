@@ -119,13 +119,20 @@ pub(super) fn basics(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Option<El> {
             rows.push(row.into());
         }
     }
-    rows.push(language_row(ui, p, layer).into());
-    rows.extend(chinese::rows(ui, p, layer));
+    let speechmatics = cfg!(target_os = "windows") && ui.settings.labs.speechmatics;
+    if !speechmatics {
+        rows.push(language_row(ui, p, layer).into());
+        rows.extend(chinese::rows(ui, p, layer));
+    }
     let picker_button = value_button(
         p,
         "transcription-control",
         tr("Speech model"),
-        model.name.as_ref(),
+        if speechmatics {
+            tr("Speechmatics")
+        } else {
+            model.name.as_ref()
+        },
         &rune_theme_opencode::icons::CHEVRON_RIGHT,
         super::picker::open,
     );
@@ -141,12 +148,13 @@ pub(super) fn basics(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Option<El> {
         Some(transcription_models::ModelPreparationStage::Loading) => Some(tr("Loading model")),
         _ => None,
     };
-    let (description, control) = match (missing_model(ui), checking) {
-        (Some(_), Some(label)) => (Some((label.to_string(), p.muted())), picker_button),
+    let (description, control) = match (speechmatics, missing_model(ui), checking) {
+        (true, _, _) => (None, picker_button),
+        (false, Some(_), Some(label)) => (Some((label.to_string(), p.muted())), picker_button),
         // Hex can't listen without the selected model: say so, with the
         // download's progress, or Download and Add model file… when none
         // runs, as after Continue without a model (#894).
-        (Some(progress), _) => {
+        (false, Some(progress), _) => {
             let description = match (
                 progress.downloading,
                 super::model_import::download_failure(ui),
@@ -190,7 +198,7 @@ pub(super) fn basics(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Option<El> {
             };
             (Some(description), controls.child(picker_button))
         }
-        (None, _) => (s::transcription_status(ui, p), picker_button),
+        (false, None, _) => (s::transcription_status(ui, p), picker_button),
     };
 
     rows.push(

@@ -1012,6 +1012,16 @@ pub(super) const SCENES: &[Scene] = &[
         ui.settings.paste_with_shift = true;
         ui.labs_open = true;
     }),
+    #[cfg(target_os = "windows")]
+    ("windows-labs-speechmatics", |ui| {
+        *ui = fixture(DesktopShortcuts::Registered);
+        ui.platform = platform::PlatformState::preview(platform::Capabilities::WINDOWS);
+        ui.host = platform::PlatformHost::Fixture(Vec::new());
+        ui.labs_open = true;
+        ui.lab_store.tab = labs::Tab::On;
+        ui.settings.labs.speechmatics = true;
+        ui.settings.labs.speechmatics_target = "es".to_owned();
+    }),
     ("linux-labs", |ui| {
         *ui = portal_fixture();
         ui.platform.caps = platform::Capabilities::LINUX;

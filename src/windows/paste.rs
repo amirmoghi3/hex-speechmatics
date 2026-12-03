@@ -252,6 +252,31 @@ impl WindowsPaster {
         return_to: Option<CaptureWindow>,
         standalone: bool,
     ) -> Result<Paste> {
+        self.paste_inner(text, shift, return_to, standalone, None)
+    }
+
+    /// A cloud result may arrive after a window change. Only the capture's
+    /// original window can receive the synthetic keystroke.
+    pub(super) fn paste_captured(
+        &mut self,
+        text: &str,
+        shift: bool,
+        captured: Option<CaptureWindow>,
+        standalone: bool,
+    ) -> Result<Paste> {
+        let captured =
+            captured.ok_or_else(|| eyre!("Speechmatics result is ready in Paste Last"))?;
+        self.paste_inner(text, shift, None, standalone, Some(captured))
+    }
+
+    fn paste_inner(
+        &mut self,
+        text: &str,
+        shift: bool,
+        return_to: Option<CaptureWindow>,
+        standalone: bool,
+        expected: Option<CaptureWindow>,
+    ) -> Result<Paste> {
         if text.trim().is_empty() {
             return Err(eyre!("refusing to paste an empty transcript"));
         }
@@ -280,6 +305,11 @@ impl WindowsPaster {
             }
         };
         wait_for_conflicting_modifiers();
+        if expected.is_some() && expected != CaptureWindow::read() {
+            return Err(eyre!(
+                "Speechmatics result is ready in Paste Last: the active window changed"
+            ));
+        }
         // Resolve the target before the clipboard write: a copy for the shell
         // leaves the plain transcript, while a paste carries the
         // continuation's join.
@@ -359,6 +389,14 @@ impl WindowsPaster {
             target.application.as_deref(),
             shift_paste(shift, self.paste_with_shift.load(Ordering::Relaxed)),
         );
+        if expected.is_some() && expected != CaptureWindow::read() {
+            if let Some(generation) = generation {
+                restore_clipboard_generation(&self.clipboard_restore, generation);
+            }
+            return Err(eyre!(
+                "Speechmatics result is ready in Paste Last: the active window changed"
+            ));
+        }
         if let Err(error) = send_paste_shortcut(shift) {
             // Windows refused the chord, so nothing was pasted: the
             // transcript stays on the clipboard for a manual Ctrl+V or Paste

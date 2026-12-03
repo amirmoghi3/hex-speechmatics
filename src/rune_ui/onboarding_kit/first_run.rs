@@ -75,6 +75,28 @@ pub(super) fn view(p: Paint, s: &Onboard) -> Vec<El> {
         .children(reopen(p, s))
         .children(skip(p, s))
         .children(corner_skip(p, s));
+    #[cfg(target_os = "windows")]
+    let top = top.children(
+        (s.live.is_some()
+            && s.granted
+            && matches!(s.step(), Step::Pick | Step::Started | Step::Waiting)
+            && crate::labs::Feature::Speechmatics.managed().is_none())
+        .then(|| {
+            row()
+                .key("onboarding-speechmatics-corner")
+                .absolute(0.0, 8.0)
+                .w_full()
+                .pr(20.0)
+                .justify_end()
+                .child(
+                    Button::new(tr("Speechmatics"))
+                        .variant(ButtonVariant::Ghost)
+                        .on_press(super::super::picker::choose_speechmatics)
+                        .build_push(p.k)
+                        .key("onboarding-speechmatics"),
+                )
+        }),
+    );
     // The real window has no title bar: the top of the page moves it.
     let top = if s.live.is_some() {
         super::super::sidebar::title_bar(top)

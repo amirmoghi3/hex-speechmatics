@@ -10,6 +10,7 @@ use crate::control::PrintReply;
 use crate::dictation::{DictationFlavour, ReleaseWait};
 use crate::windows::context::PendingContext;
 use crate::windows::paste::CaptureWindow;
+use crate::windows::speechmatics::{self, Config};
 
 /// A hotkey press accepted while the microphone is not delivering yet;
 /// recording starts at the first fresh audio chunk.
@@ -17,6 +18,7 @@ pub(super) struct PendingCapture {
     pub(super) flavour: DictationFlavour,
     pub(super) by_shortcut: bool,
     pub(super) return_to: Option<CaptureWindow>,
+    speechmatics: Option<Config>,
 }
 
 /// An active dictation capture collecting audio from the microphone.
@@ -26,6 +28,7 @@ pub(super) struct ActiveCapture {
     /// The window in front when this capture started, where its paste returns
     /// if the desktop or a taskbar is in front instead.
     pub(super) return_to: Option<CaptureWindow>,
+    pub(super) speechmatics: Option<Config>,
     pub(super) feedback_started: bool,
     /// Whether this capture's start tone already played on its press.
     pub(super) start_tone_played: bool,
@@ -45,6 +48,7 @@ pub(super) struct Finishing {
     pub(super) stop_phrase: Option<String>,
     /// The window in front when the capture started.
     pub(super) return_to: Option<CaptureWindow>,
+    pub(super) speechmatics: Option<Config>,
 }
 
 /// The shortcut/command capture's lifecycle on the Windows listener loop.
@@ -96,6 +100,7 @@ impl CapturePhase {
             flavour,
             by_shortcut,
             return_to,
+            speechmatics: speechmatics::config(),
             feedback_started,
             start_tone_played,
             stop_phrase: crate::dictation::stop_phrase::Detector::new(),
@@ -112,6 +117,7 @@ impl CapturePhase {
             flavour,
             by_shortcut,
             return_to,
+            speechmatics: speechmatics::config(),
         });
     }
 
@@ -131,6 +137,7 @@ impl CapturePhase {
             flavour: pending.flavour,
             by_shortcut: pending.by_shortcut,
             return_to: pending.return_to,
+            speechmatics: pending.speechmatics,
             feedback_started,
             start_tone_played: feedback_started,
             stop_phrase: crate::dictation::stop_phrase::Detector::new(),
@@ -175,6 +182,7 @@ impl CapturePhase {
             flavour: active.flavour,
             by_shortcut: active.by_shortcut,
             return_to: active.return_to,
+            speechmatics: active.speechmatics,
         });
     }
 
@@ -245,6 +253,7 @@ mod tests {
             by_shortcut: active.by_shortcut,
             stop_phrase: None,
             return_to: active.return_to,
+            speechmatics: active.speechmatics,
         });
         assert!(phase.is_finishing());
         assert!(!phase.is_recording());
@@ -293,6 +302,7 @@ mod tests {
             by_shortcut: true,
             stop_phrase: None,
             return_to: window,
+            speechmatics: None,
         }
     }
 

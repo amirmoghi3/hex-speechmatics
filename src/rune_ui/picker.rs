@@ -432,6 +432,10 @@ pub(super) fn cancel(ui: &mut Ui) {
 /// Asks for `model` with the picker's language when it supports it, else with
 /// its default language, which Settings then names.
 pub(super) fn choose(ui: &mut Ui, model: &ModelDefinition) {
+    #[cfg(target_os = "windows")]
+    if ui.settings.labs.speechmatics && !ui.update(|settings| settings.labs.speechmatics = false) {
+        return;
+    }
     ui.picker.clear_deletion();
     ui.found.error = None;
     let wanted = language(ui).to_owned();
@@ -455,6 +459,35 @@ pub(super) fn choose(ui: &mut Ui, model: &ModelDefinition) {
         model: model.id,
         language: chosen_language,
     });
+}
+
+#[cfg(target_os = "windows")]
+pub(super) fn choose_speechmatics(ui: &mut Ui) {
+    let feature = crate::labs::Feature::Speechmatics;
+    if feature.managed().is_some()
+        || (!feature.on(&ui.settings) && !ui.update(|settings| feature.set(settings, true)))
+    {
+        return;
+    }
+    close(ui);
+    if ui.first_run.is_some() {
+        cancel(ui);
+        super::onboarding::close(ui, true);
+    }
+    ui.labs_open = true;
+    ui.lab_store.tab = super::labs::Tab::On;
+    ui.lab_store.group = Some(feature.group());
+}
+
+#[cfg(all(test, target_os = "windows"))]
+#[test]
+fn selecting_speechmatics_enables_it_without_a_local_model() {
+    let mut ui = Ui::fixture_base();
+    let local = ui.settings.transcription.clone();
+    choose_speechmatics(&mut ui);
+    assert!(ui.settings.labs.speechmatics);
+    assert_eq!(ui.settings.transcription, local);
+    assert!(ui.labs_open);
 }
 
 /// Switches dictation to `language`: keeps the current model when it speaks
@@ -704,6 +737,15 @@ pub(super) fn modal(ui: &Ui, p: Paint) -> Vec<El> {
             all.child(list::body(ui, p, &entries, &language))
         }
     };
+    #[cfg(target_os = "windows")]
+    if crate::labs::Feature::Speechmatics.managed().is_none() {
+        header = header.child(super::lists::small_button(
+            p,
+            "picker-speechmatics",
+            tr("Speechmatics"),
+            |ui, _| choose_speechmatics(ui),
+        ));
+    }
     let header = header.child(close_button);
     let mut content = col().key("picker-content");
     if errors.iter().any(|(_, _, detail)| detail.is_some()) {

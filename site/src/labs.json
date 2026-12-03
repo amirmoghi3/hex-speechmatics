@@ -1035,6 +1035,17 @@
       ],
       "summary": "Show Hex's classic slim red recording bar instead of the dot indicator",
       "title": "Classic indicator"
+    },
+    {
+      "added": "2026-12-03",
+      "group": "dictation",
+      "groupTitle": "Dictation",
+      "id": "speechmatics",
+      "oses": [
+        "windows"
+      ],
+      "summary": "Send completed dictation audio to Speechmatics for transcription or translation",
+      "title": "Speechmatics"
     }
   ]
 }

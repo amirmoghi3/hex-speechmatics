@@ -28,6 +28,7 @@ pub(super) fn submit_capture(
     context: crate::windows::context::PendingContext,
     stop_phrase: Option<String>,
     return_to: Option<crate::windows::paste::CaptureWindow>,
+    speechmatics: Option<crate::windows::speechmatics::Config>,
 ) -> Result<Submitted> {
     let mut submitted = Submitted::default();
     let no_speech = |print: Option<PrintReply>| {
@@ -50,14 +51,27 @@ pub(super) fn submit_capture(
             let stream = clip.take_stream();
             let pause_chunks = clip.take_pause_chunks();
             let samples = clip.into_transcription_samples();
-            let language = engine
-                .held_selection()
-                .unwrap_or_else(|| crate::app_settings::transcription_selection().1)
-                .language;
             let recording = crate::history::Recording::keep(&samples);
+            let (transcript, language) = if let Some(config) = speechmatics {
+                let language = if config.target == "off" {
+                    config.source.clone()
+                } else {
+                    config.target.clone()
+                };
+                (DictationTranscript::Speechmatics(config, samples), language)
+            } else {
+                let language = engine
+                    .held_selection()
+                    .unwrap_or_else(|| crate::app_settings::transcription_selection().1)
+                    .language;
+                (
+                    DictationTranscript::Local(engine.finish(stream, pause_chunks, samples)?),
+                    language,
+                )
+            };
             let job = OutputJob::Dictation(Box::new(Job {
                 context,
-                transcript: engine.finish(stream, pause_chunks, samples)?,
+                transcript,
                 audio_ms,
                 language,
                 recording,

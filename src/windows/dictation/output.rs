@@ -16,12 +16,13 @@ use crate::dictation::modes::output::{
 use crate::dictation::paste_last::LastDictation;
 use crate::windows::paste::{CaptureWindow, Paste, WindowsPaster};
 
-use super::{Job, JobResult, OutputKind};
+use super::{DictationTranscript, Job, JobResult, OutputKind};
 
 struct WindowsOutputAdapter<'a> {
     paster: &'a mut Result<WindowsPaster>,
     terminal_paste: bool,
     return_to: Option<CaptureWindow>,
+    cloud: bool,
     last_dictation: &'a Mutex<Option<LastDictation>>,
 }
 
@@ -43,9 +44,12 @@ impl OutputAdapter for WindowsOutputAdapter<'_> {
                 })
             }
             InsertPlan::Paste { send, standalone } => {
-                let pasted = paster
-                    .paste(text, self.terminal_paste, self.return_to, standalone)
-                    .map_err(|error| format!("{error:#}"))?;
+                let pasted = if self.cloud {
+                    paster.paste_captured(text, self.terminal_paste, self.return_to, standalone)
+                } else {
+                    paster.paste(text, self.terminal_paste, self.return_to, standalone)
+                }
+                .map_err(|error| format!("{error:#}"))?;
                 if pasted == Paste::Sent && send {
                     paster
                         .press_return()
@@ -84,15 +88,19 @@ pub(super) fn process_dictation_job(
     let started = Instant::now();
     let target = OutputTarget::from_flavour(job.flavour, job.print.is_some());
     let inference_started = Instant::now();
-    let transcription = job.transcript.wait().map(|transcribed| {
-        tracing::info!(
-            source = transcribed.source.label(),
-            finish_ms = transcribed.finish_ms,
-            audio_ms = job.audio_ms,
-            "transcribed Windows dictation"
-        );
-        transcribed.text
-    });
+    let cloud = matches!(&job.transcript, DictationTranscript::Speechmatics(..));
+    let transcription = match job.transcript {
+        DictationTranscript::Local(transcript) => transcript.wait().map(|transcribed| {
+            tracing::info!(
+                source = transcribed.source.label(),
+                finish_ms = transcribed.finish_ms,
+                audio_ms = job.audio_ms,
+                "transcribed Windows dictation"
+            );
+            transcribed.text
+        }),
+        DictationTranscript::Speechmatics(config, samples) => config.recognize(&samples),
+    };
     let inference_ms = inference_started.elapsed().as_millis() as u64;
     let context = job.context.finish();
     let mut copied = false;
@@ -111,7 +119,7 @@ pub(super) fn process_dictation_job(
             }
             PreparedTranscript::Ready(text) => text,
         };
-        let processed = if target.processes() {
+        let processed = if target.processes() && !cloud {
             let mode_runtime = mode_runtime
                 .read()
                 .unwrap_or_else(|error| error.into_inner())
@@ -138,12 +146,13 @@ pub(super) fn process_dictation_job(
             inference_ms,
             total_started: started,
             recording: job.recording.take(),
-            allow_yolo: job.by_shortcut,
+            allow_yolo: job.by_shortcut && !cloud,
         };
         let mut adapter = WindowsOutputAdapter {
             paster,
             terminal_paste: job.flavour.terminal_paste(),
             return_to: job.return_to,
+            cloud,
             last_dictation,
         };
         match deliver(input, history, &mut adapter)? {

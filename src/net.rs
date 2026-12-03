@@ -12,6 +12,8 @@
 
 mod download;
 mod proxy;
+#[cfg(target_os = "windows")]
+pub(crate) mod speechmatics;
 
 use std::time::Duration;
 

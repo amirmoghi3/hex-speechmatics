@@ -248,6 +248,10 @@ pub struct LabsSettings {
     /// The dictation HUD draws Hex's classic slim red recording bar and
     /// processing orb instead of Dot scope (Labs › Classic indicator).
     pub classic_indicator: bool,
+    pub speechmatics: bool,
+    pub speechmatics_model: String,
+    pub speechmatics_source: String,
+    pub speechmatics_target: String,
     /// Dictation's microphone opens through Apple's voice processing, so
     /// Control Center's Mic Mode can offer Voice Isolation (macOS, Labs ›
     /// Voice isolation).
@@ -613,6 +617,10 @@ impl Default for LabsSettings {
             indicator_follows_mouse: false,
             liquid_glass_hud: false,
             classic_indicator: false,
+            speechmatics: false,
+            speechmatics_model: "enhanced".to_owned(),
+            speechmatics_source: "en".to_owned(),
+            speechmatics_target: "off".to_owned(),
             voice_isolation: false,
             voice_remote: false,
             annotate_replay: false,

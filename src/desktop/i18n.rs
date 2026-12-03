@@ -45,6 +45,7 @@ mod screenshots;
 mod shortcut_paste;
 mod signature;
 mod speaker_names;
+mod speechmatics;
 mod strings;
 mod style;
 mod text_language;
@@ -448,6 +449,7 @@ pub(super) fn all_translations() -> impl Iterator<Item = &'static (&'static str,
         .chain(routing::TRANSLATIONS)
         .chain(chinese_output::TRANSLATIONS)
         .chain(classic_indicator::TRANSLATIONS)
+        .chain(speechmatics::TRANSLATIONS)
         .chain(voice_remote::TRANSLATIONS)
 }
 
