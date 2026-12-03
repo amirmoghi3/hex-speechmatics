@@ -9,18 +9,46 @@ own API key, with no local speech model download.
 
 ## Set up Speechmatics
 
-1. Quit any running copy of Hex, then install and open **sphex**.
-2. Select **Speechmatics** during setup or open **Settings → General → Speech model → Speechmatics**.
-3. In the Speechmatics settings, enter your key and click **Save**. Windows
-   Credential Manager stores it for your account.
-4. Choose **Enhanced** (recommended) or **Standard** and your source language.
-   Set a supported target language for translation, or choose **Off** to dictate
-   in the source language. **Melia 1** and **Oak 1** transcribe multilingual
-   audio without requiring a source-language selection.
-5. Use your normal dictation shortcut. When you finish, sphex sends the clip to
-   Speechmatics and pastes the result.
+### 1. Create a Speechmatics account
 
-![Speechmatics model and language settings in sphex for Windows](docs/images/sphex-speechmatics.png)
+1. Open the [Speechmatics Portal](https://portal.speechmatics.com/) and click
+   **Sign up**. If you already have an account, sign in and skip to step 2.
+2. Enter your name and email and click **Continue**, or sign up with **Google**
+   or **GitHub**. If you sign up by email, follow the verification link in your
+   inbox.
+
+![Speechmatics sign-up form with email, Google, and GitHub options](docs/images/sphex-speechmatics-sign-up.png)
+
+### 2. Create and copy an API key
+
+1. In the portal sidebar, open **Projects → API keys** for your active project.
+   See the [official API key guide](https://docs.speechmatics.com/administration/api-keys#create-an-api-key)
+   for the current portal steps.
+2. Click **Create new key**, give it a name such as `sphex`, then click
+   **Generate new key**.
+3. Copy the key value before closing the dialog. Speechmatics shows it only
+   once. Keep it private; you'll paste it into sphex next.
+
+### 3. Add the key to sphex
+
+1. Quit any running copy of Hex, then install and open **sphex**.
+2. Choose **Speechmatics** during setup, or open **Settings → General →
+   Speech model** and click **Speechmatics** in the upper-right corner.
+
+   ![Speechmatics button in the upper-right corner of the sphex speech model picker](docs/images/sphex-speech-model-picker.png)
+
+3. In **Settings → Labs → Turned on → Speechmatics**, paste the key into the
+   **API key** field and click **Save**. Windows Credential Manager stores the
+   key for your Windows account.
+
+   ![Speechmatics card in sphex Labs showing the API key field and Save button](docs/images/sphex-speechmatics.png)
+
+4. Choose **Enhanced** (recommended) or **Standard** and set your **Source
+   language**. Leave **Target language** set to **Off** for dictation, or choose
+   a supported language for translation. **Melia 1** and **Oak 1** transcribe
+   multilingual audio without requiring a source-language selection.
+5. Try your dictation shortcut in a text editor. When you finish speaking,
+   sphex sends the clip to Speechmatics and pastes the result.
 
 ## Speechmatics language support
 
