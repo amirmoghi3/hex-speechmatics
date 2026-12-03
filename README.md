@@ -1,4 +1,53 @@
-# Hex
+# sphex: Windows dictation and translation with the Speechmatics API
+
+**sphex** is a fork of [Hex](https://github.com/anomalyco/hex) for Windows x64.
+Use your dictation shortcut to turn speech into text or paste a translation into
+the active window. Speechmatics dictation needs an internet connection and your
+own API key, with no local speech model download.
+
+[Download sphex for Windows x64](https://github.com/amirmoghi3/hex-speechmatics/releases/latest/download/sphex.exe)
+
+## Set up Speechmatics
+
+1. Quit any running copy of Hex, then install and open **sphex**.
+2. Select **Speechmatics** during setup or open **Settings → General → Speech model → Speechmatics**.
+3. In the Speechmatics settings, enter your key and click **Save**. Windows
+   Credential Manager stores it for your account.
+4. Choose **Enhanced** (recommended) or **Standard** and your source language.
+   Set a supported target language for translation, or choose **Off** to dictate
+   in the source language. **Melia 1** and **Oak 1** transcribe multilingual
+   audio without requiring a source-language selection.
+5. Use your normal dictation shortcut. When you finish, sphex sends the clip to
+   Speechmatics and pastes the result.
+
+![Speechmatics model and language settings in sphex for Windows](docs/images/sphex-speechmatics.png)
+
+## Speechmatics language support
+
+| Language | Dictation | Speechmatics translation |
+| --- | --- | --- |
+| Persian (Farsi) | Yes | — |
+| Arabic | Yes | — |
+| French | Yes | French ↔ English |
+| Mandarin Chinese | Yes | Mandarin ↔ English |
+| Cantonese Chinese | Yes | — |
+
+The app filters translation targets to supported pairs. See the full
+[Speechmatics language list](https://docs.speechmatics.com/speech-to-text/languages).
+Speechmatics can retain submitted audio and transcripts for up to seven days.
+Choose a local model in **General → Speech model** to switch back to on-device
+dictation. Local features may still require a local model.
+
+## Build the Windows installer
+
+From a Visual Studio Developer PowerShell with MSVC, the Windows SDK, CMake,
+Inno Setup 6, and the stable Rust MSVC toolchain:
+
+```powershell
+.\packaging\windows\build-sphex.ps1 -Version 1.0.0
+```
+
+## About upstream Hex
 
 <a href="https://opencode.ai"><picture><source media="(prefers-color-scheme: dark)" srcset="https://opencode.ai/brand/badges/opencode-built-with-g-dark-20.svg"><img alt="Built with OpenCode" src="https://opencode.ai/brand/badges/opencode-built-with-g-light-20.svg" height="20" /></picture></a>
 
@@ -61,7 +110,7 @@ Settings' picker offers more, among others:
 
 Add a GGUF model of your own with "Add model file…" in the picker.
 
-## Downloads
+## Upstream Hex downloads
 
 Stable is the current release. Dev is the newest build of `dev` and updates
 itself from the dev channel. The [changelog](https://anoma.ly/hex/changelog)

@@ -246,6 +246,7 @@ define_features! {
     MeetingShortcut => labs(meeting_shortcut), "meeting-shortcut", Meetings, Everyone, EVERY, 20261202, extra: ["meetings.hotkey"];
     UnifiedCapture => labs(unified_capture), "unified-capture", Annotate, Everyone, MACOS, 20261202;
     ClassicIndicator => labs(classic_indicator), "classic-indicator", Dictation, Everyone, EVERY, 20261202;
+    Speechmatics => labs(speechmatics), "speechmatics", Dictation, Everyone, WINDOWS, 20261203, extra: ["labs.speechmatics_model", "labs.speechmatics_source", "labs.speechmatics_target"];
 }
 
 impl Feature {

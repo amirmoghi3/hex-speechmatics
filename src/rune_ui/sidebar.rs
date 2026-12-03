@@ -478,6 +478,9 @@ pub(super) enum BuildKind {
 }
 
 fn build_kind() -> BuildKind {
+    if cfg!(target_os = "windows") && option_env!("HEX_BUILD_CHANNEL") == Some("sphex") {
+        return BuildKind::Release;
+    }
     if crate::app_paths::is_local_build() {
         BuildKind::Local {
             version: crate::VERSION,
@@ -498,6 +501,9 @@ pub(super) const FOOTER_LINE: f32 = 20.0;
 fn version_label() -> String {
     // Goldens render a fixed version.
     let version = if cfg!(test) { "0.0.0" } else { crate::VERSION };
+    if cfg!(target_os = "windows") && option_env!("HEX_BUILD_CHANNEL") == Some("sphex") {
+        return tr_fill("Version {}", version);
+    }
     match option_env!("HEX_COMMIT") {
         Some(commit) => tr_fill("Version {}", &format!("{version} (test {commit})")),
         None => tr_fill("Version {}", version),

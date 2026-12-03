@@ -63,7 +63,7 @@ pub fn wake() {
 
 struct Job {
     context: crate::windows::context::PendingContext,
-    transcript: PendingTranscript,
+    transcript: DictationTranscript,
     audio_ms: u64,
     /// The language the model was asked for at submission.
     language: String,
@@ -82,6 +82,11 @@ struct Job {
     /// The window in front when the capture started, where a paste returns
     /// when the desktop or a taskbar is in front instead.
     return_to: Option<crate::windows::paste::CaptureWindow>,
+}
+
+enum DictationTranscript {
+    Local(PendingTranscript),
+    Speechmatics(crate::windows::speechmatics::Config, Vec<f32>),
 }
 
 enum OutputJob {
@@ -231,11 +236,12 @@ pub fn run(
 ) -> Result<()> {
     // Labs › Free memory when idle: a launch stays parked until the first
     // dictation, as after an idle unload.
-    let transcriber = if crate::labs::unload_idle().is_some() {
-        None
-    } else {
-        Some(LocalTranscriber::load(selection)?)
-    };
+    let transcriber =
+        if crate::labs::unload_idle().is_some() || crate::windows::speechmatics::enabled() {
+            None
+        } else {
+            Some(LocalTranscriber::load(selection)?)
+        };
     // The hook's shortcuts from the same settings, before its fields are
     // destructured below.
     let mut shortcuts = Shortcuts::from_config(&config);
@@ -533,6 +539,7 @@ pub fn run(
                 by_shortcut,
                 stop_phrase,
                 return_to,
+                speechmatics,
             }) = phase.take_finishing()
             else {
                 unreachable!("checked above");
@@ -551,6 +558,7 @@ pub fn run(
                 context,
                 stop_phrase,
                 return_to,
+                speechmatics,
             )?;
             if submitted.digital_silence
                 && reopen_silent_stream(
@@ -809,6 +817,7 @@ pub fn run(
                         // its words, which the job removes.
                         stop_phrase: finish_phrase,
                         return_to: active.return_to,
+                        speechmatics: active.speechmatics,
                         context: if capture.would_transcribe(occurred_at) {
                             crate::windows::context::begin_capture(
                                 !active.flavour.raw()
@@ -1050,7 +1059,7 @@ pub fn run(
                     }
                     // Short taps and shortcut chords never reach the model;
                     // the stream starts with the backlog once the hold counts.
-                    if active.feedback_started {
+                    if active.feedback_started && active.speechmatics.is_none() {
                         capture.begin_stream(&engine);
                     }
                     if let Some(partial) = capture.report_live_text()

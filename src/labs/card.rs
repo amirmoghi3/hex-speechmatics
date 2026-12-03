@@ -110,6 +110,7 @@ impl Feature {
             Self::MeetingShortcut => "Meeting shortcut",
             Self::UnifiedCapture => "Unified capture",
             Self::ClassicIndicator => "Classic indicator",
+            Self::Speechmatics => "Speechmatics",
         }
     }
 
@@ -414,6 +415,9 @@ impl Feature {
             }
             Self::ClassicIndicator => {
                 "Show Hex's classic slim red recording bar instead of the dot indicator"
+            }
+            Self::Speechmatics => {
+                "Send completed dictation audio to Speechmatics for transcription or translation"
             }
         }
     }

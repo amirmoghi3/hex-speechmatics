@@ -676,6 +676,26 @@ pub(super) const KEYS: &[Key] = &[
         "Labs: draw the dictation indicator as Hex's classic slim red recording bar, morphing into a small blue or violet orb while transcribing and processing; off, Dot scope draws as usual",
     ),
     key(
+        "labs.speechmatics",
+        Kind::Bool,
+        "Labs: send completed Windows dictation audio to Speechmatics",
+    ),
+    key(
+        "labs.speechmatics_model",
+        Kind::Choice(&["enhanced", "standard", "melia-1", "oak-1"]),
+        "Speechmatics model",
+    ),
+    key(
+        "labs.speechmatics_source",
+        Kind::Text,
+        "Speechmatics source language code (multi for Melia 1 and Oak 1)",
+    ),
+    key(
+        "labs.speechmatics_target",
+        Kind::Text,
+        "Speechmatics target language code, or off for transcription only",
+    ),
+    key(
         "labs.skip_pauses",
         Kind::Bool,
         "Labs: a dictation transcribed as a whole clip hears only the start and end of each long pause, so slow computers paste sooner (Linux and Windows)",

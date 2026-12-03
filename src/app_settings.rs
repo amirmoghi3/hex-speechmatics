@@ -849,6 +849,8 @@ impl AppSettings {
             u8::from(self.release_microphone_while_idle),
             Ordering::Release,
         );
+        #[cfg(target_os = "windows")]
+        crate::windows::speechmatics::apply(&self.labs);
         crate::audio::set_avoid_bluetooth_microphone(self.avoid_bluetooth_microphone);
         CUSTOM_TRANSFORMATIONS_SELECTED.store(
             crate::personal_commands::custom_transformations_selected(&self.dictation_processing),

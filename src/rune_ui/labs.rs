@@ -13,6 +13,8 @@ mod hud_height;
 #[cfg(all(target_os = "macos", hex_capture))]
 pub(super) mod screenshots;
 mod signature;
+#[cfg(target_os = "windows")]
+mod speechmatics;
 mod stop_phrase;
 mod store;
 mod voice_prompt;
@@ -194,6 +196,10 @@ pub(super) enum Tab {
 /// What the Labs store shows: its search, tab, and chip.
 #[derive(Default)]
 pub(super) struct Store {
+    #[cfg(target_os = "windows")]
+    speechmatics_key: TextEdit,
+    #[cfg(target_os = "windows")]
+    speechmatics_key_result: Option<Result<(), &'static str>>,
     pub(super) search: TextEdit,
     pub(super) tab: Tab,
     /// The chip selected: only this group's labs show.
@@ -662,6 +668,9 @@ fn rows(ui: &Ui) -> Vec<Row> {
     rows.push(row(Feature::FasterLiveText, None));
     rows.push(row(Feature::FailureNotices, None));
     rows.push(row(Feature::StopPhrase, None));
+    if caps.os == super::platform::Os::Windows {
+        rows.push(row(Feature::Speechmatics, Some(&GLOBE)));
+    }
     rows.push(row(Feature::ConfirmLongCancels, None));
     if caps.os == super::platform::Os::Linux && ui.platform.wayland {
         let live_typing = row(Feature::LiveTyping, Some(&KEYBOARD));
@@ -1161,6 +1170,7 @@ fn row_key(lab: Lab) -> &'static str {
         Feature::MeetingShortcut => "lab-meeting-shortcut",
         Feature::UnifiedCapture => "lab-unified-capture",
         Feature::ClassicIndicator => "lab-classic-indicator",
+        Feature::Speechmatics => "lab-speechmatics",
     }
 }
 
@@ -1192,6 +1202,8 @@ fn flip(ui: &mut Ui, lab: Lab) {
     ui.update(|settings| feature.set(settings, on));
     match feature {
         Feature::KeyboardModelSwitching => ui.open = None,
+        #[cfg(target_os = "windows")]
+        Feature::Speechmatics => speechmatics::clear_draft(ui),
         // The card's duration menu closes when its lab does.
         Feature::KeepMicrophoneOpen => ui.open = None,
         // Its application picker closes with it.
@@ -1300,6 +1312,8 @@ fn extras(ui: &Ui, p: Paint, entry: &Row, layer: &mut Vec<El>) -> Option<El> {
         ),
         Lab::Feature(Feature::VoicePrompt) => Some(voice_prompt::body(ui, p)),
         Lab::Feature(Feature::StopPhrase) => Some(stop_phrase::body(ui, p)),
+        #[cfg(target_os = "windows")]
+        Lab::Feature(Feature::Speechmatics) => Some(speechmatics::body(ui, p, layer)),
         Lab::Feature(Feature::Signature) => Some(signature::body(ui, p)),
         Lab::Feature(Feature::ClipboardPhrase) => Some(clipboard_phrase::body(ui, p)),
         #[cfg(target_os = "macos")]
