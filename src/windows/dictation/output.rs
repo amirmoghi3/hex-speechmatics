@@ -15,6 +15,8 @@ use crate::dictation::modes::output::{
 };
 use crate::dictation::paste_last::LastDictation;
 use crate::windows::paste::{CaptureWindow, Paste, WindowsPaster};
+use crate::windows::speechmatics::Config;
+use crate::windows::speechmatics::realtime::{Session, WAIT};
 
 use super::{DictationTranscript, Job, JobResult, OutputKind};
 
@@ -88,7 +90,10 @@ pub(super) fn process_dictation_job(
     let started = Instant::now();
     let target = OutputTarget::from_flavour(job.flavour, job.print.is_some());
     let inference_started = Instant::now();
-    let cloud = matches!(&job.transcript, DictationTranscript::Speechmatics(..));
+    let cloud = matches!(
+        &job.transcript,
+        DictationTranscript::Speechmatics(..) | DictationTranscript::SpeechmaticsLive { .. }
+    );
     let transcription = match job.transcript {
         DictationTranscript::Local(transcript) => transcript.wait().map(|transcribed| {
             tracing::info!(
@@ -100,6 +105,11 @@ pub(super) fn process_dictation_job(
             transcribed.text
         }),
         DictationTranscript::Speechmatics(config, samples) => config.recognize(&samples),
+        DictationTranscript::SpeechmaticsLive {
+            config,
+            session,
+            samples,
+        } => live_transcript(&config, &session, samples),
     };
     let inference_ms = inference_started.elapsed().as_millis() as u64;
     let context = job.context.finish();
@@ -189,6 +199,28 @@ pub(super) fn process_dictation_job(
     done.stop_phrase_only = stop_phrase_only;
     done.copied = copied;
     done
+}
+
+/// A live session's words, or the Batch API's when the session committed none:
+/// text a session already committed is never sent again, so one dictation is
+/// never transcribed twice.
+fn live_transcript(
+    config: &Config,
+    session: &Session,
+    samples: Vec<f32>,
+) -> Result<String, String> {
+    match session.wait(WAIT) {
+        Ok(Some(text)) => Ok(text),
+        // Silence is an answer: the Batch API would hear the same nothing.
+        Ok(None) => Ok(String::new()),
+        Err(failure) => {
+            tracing::info!(
+                failure,
+                "a Speechmatics dictation falls back to the Batch API"
+            );
+            config.recognize(&samples)
+        }
+    }
 }
 
 pub(super) fn process_paste_last(

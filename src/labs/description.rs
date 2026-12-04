@@ -310,7 +310,7 @@ impl Feature {
                 "Draw the dictation indicator as Hex's classic slim red recording bar, morphing into a small blue or violet orb while transcribing and processing; off, the dot indicator draws as usual"
             }
             Self::Speechmatics => {
-                "Send completed Windows dictations to Speechmatics and paste the resulting transcription or translation. Speechmatics may retain the audio and transcript for up to seven days. The API key stays in Windows Credential Manager"
+                "Stream Windows dictations to Speechmatics as they are spoken: the words appear on the dictation indicator while you talk, and the transcription or translation is pasted as soon as the shortcut is released. A session that commits nothing sends the finished clip to the Batch API instead, so a dropped connection does not lose the dictation. Speechmatics may retain the audio and transcript for up to seven days. The API key stays in Windows Credential Manager"
             }
         }
     }

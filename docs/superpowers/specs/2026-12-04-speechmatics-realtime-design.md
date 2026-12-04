@@ -27,10 +27,11 @@ Realtime on macOS/Linux, diarization, audio events, custom vocabulary.
 1. **Live display:** HUD live-text plate, as the existing Live text feature
    renders it.
 2. **Final text:** pasted immediately after release.
-3. **Fallback:** if the Realtime session produced **no text at all** (never
-   connected, or dropped before any final), the finished clip is sent through
-   the existing Batch path instead. If any text arrived, that text is used and
-   no Batch request is made — never a duplicate or doubled cost.
+3. **Fallback:** if the Realtime session produced **no committed text** (it
+   never connected, dropped, or was still guessing when it died), the finished
+   clip is sent through the existing Batch path instead. If the server committed
+   any utterance, that text is used and no Batch request is made — never a
+   duplicate or doubled cost.
 4. **Gating:** live text shows whenever Speechmatics is on; it does not require
    Labs › Live text to be on too.
 
@@ -73,17 +74,18 @@ Pure logic, no sockets, fully unit-testable.
   {target_languages: [target], enable_partials: true}`. Reuses the existing
   `job_config` validation (`MODELS`, `LANGUAGES`, `multilingual`,
   `supports_target`) so the settings UI cannot select an unsupported pair.
-- `parse(text) -> Event`: `Started`, `PartialTranscript(String)`,
-  `FinalTranscript(String)`, `PartialTranslation(String)`,
-  `FinalTranslation(String)`, `Ended`, `Warning(String)`, `Error(String)`,
-  `Unknown`. Unknown message types are ignored, never fatal: Speechmatics adds
-  messages (`Info`, `AudioAdded`, `LanguageInfo`, `EndOfUtterance`).
-- `Transcript` accumulator: keeps final segments and the latest partial, for
-  transcription or translation depending on `target`. Exposes
-  `partial() -> crate::transcription::engine::Partial` (finals as `stable`,
-  the latest partial as `tentative`) and `text() -> Option<String>` (finals
-  joined, or the last partial when no final arrived, or `None` when nothing
-  did).
+- `parse(text) -> Event`: `Started { delimiter }`, `Transcript { text,
+  committed }`, `Translation { text, committed }`, `Ended`, `Warning(String)`,
+  `Failure(String)`, `Ignored`. Unknown message types are ignored, never fatal:
+  Speechmatics adds messages (`Info`, `AudioAdded`, `LanguageInfo`,
+  `EndOfUtterance`).
+- `Transcript` accumulator: keeps the committed utterances and the latest
+  hypothesis, for transcription or translation depending on `target`. Exposes
+  `partial() -> crate::transcription::engine::Partial` (committed utterances as
+  `stable`, the hypothesis as `tentative`) and `heard() -> Heard`:
+  `Committed(text)`, `Provisional(text)` when the server never committed one, or
+  `Nothing`. Committed utterances join with the language pack's own
+  `word_delimiter` (a space for English, nothing for Japanese).
 - Outbound messages: `force_end_of_utterance()`, `end_of_stream(last_seq_no)`.
 
 ### 3. `src/windows/speechmatics/realtime.rs` — session
@@ -104,11 +106,18 @@ One thread per dictation, started when the capture becomes intentional.
   ~50 ms of a cancel.
 - `feed(&[f32])`: non-blocking; the capture loop calls it and never waits.
   A full queue marks the session failed (the fallback covers it).
-- `take_partial() -> Option<Partial>`: the newest change since the last call.
-- `finish(remainder: &[f32])`: hands over the clip's tail and moves the
-  session into the job.
-- `wait(timeout) -> Result<String, String>`: called on the output worker, not
-  on the capture loop, so the listener stays responsive.
+- `take_partial() -> Option<Partial>`: the newest change since the last call,
+  read from the shared `Partials` the thread publishes to.
+- `end(remainder: &[f32])`: hands over the clip's tail and asks the thread to
+  finalize; never waits for the words.
+- `wait(timeout) -> Result<Option<String>, String>`: called on the output
+  worker, not on the capture loop, so the listener stays responsive. Committed
+  words win over any failure; a failure with nothing committed reports `Err`,
+  which is the Batch API's cue; a hypothesis the server never committed is
+  delivered only when the session ended cleanly.
+- The thread's stages take their deadlines from a `Timeouts` value, so a test
+  runs a whole conversation in milliseconds instead of sitting through the real
+  8 s / 3 s waits.
 
 `Partial` is published through `crate::dictation::live_text::Publisher`, owned
 by the Windows capture's `ActiveCapture`, so dropping the recording clears the
@@ -122,10 +131,12 @@ audio chunk ─────▶ capture.ingest ──▶ capture.live_audio_from(
                                    └▶ session.take_partial ──▶ Publisher ──▶ HUD plate
                                    └▶ stop-phrase detector (unchanged API)
 shortcut release ▶ limit_stream_to ─▶ feed stops at the clip's limit
-release tail ────▶ submit_capture ──▶ session.finish(clip.live_audio_from(fed))
-                                   └▶ DictationTranscript::Realtime(config, session, samples)
-output worker ───▶ session.wait(3s) ─┬─ Ok(text)  ──▶ existing delivery (paste/copy/History)
-                                    └─ Err + no text ─▶ config.recognize(samples)  (Batch)
+release tail ────▶ submit_capture ──▶ session.end(clip.live_audio_from(fed))
+                                   └▶ DictationTranscript::SpeechmaticsLive { config, session, samples }
+output worker ───▶ session.wait(4s) ─┬─ committed words ──▶ existing delivery (paste/copy/History)
+                                    ├─ silence ──────────▶ empty transcript, as a silent Batch clip
+                                    └─ failed, nothing
+                                       committed ────────▶ config.recognize(samples)  (Batch)
 ```
 
 ## Changes to existing code
@@ -136,13 +147,17 @@ output worker ───▶ session.wait(3s) ─┬─ Ok(text)  ──▶ existi
   `DictationClip::live_audio_from(start)`. The existing `#[cfg(test)]
   recorded_from` becomes the test wrapper of the first.
 - `src/windows/dictation/phase.rs`: `ActiveCapture` gains `session:
-  Option<Session>`, `fed: usize`, `live_text: Option<Publisher>`; `Finishing`
-  carries the session forward. Dropping either closes the socket.
+  Option<Session>`, `fed: usize`, `live_tried: bool`, and `live_text:
+  Option<Publisher>`, plus `stream_speechmatics(&DictationCapture)`, which opens
+  the session once the hold counts, feeds it what it has not heard, publishes
+  its words to the plate, and returns the change for Stop phrase. `Finishing`
+  carries the session and `fed` forward. Dropping either closes the socket.
 - `src/windows/dictation.rs`: where `capture.begin_stream(&engine)` is skipped
-  for Speechmatics, start/feed the session instead and publish its partials;
-  feed the stop-phrase detector from the same partial.
-- `src/windows/dictation/finish.rs`: `DictationTranscript::Realtime` when a
-  session ran, the existing `Speechmatics` (Batch) when it never started.
+  for Speechmatics, the capture calls `stream_speechmatics` instead, and one
+  partial — a local stream's or a session's — reaches the plate and Stop phrase.
+- `src/windows/dictation/finish.rs`: a `DictationTranscript::SpeechmaticsLive`
+  job when a session ran, the existing `Speechmatics` (Batch) when it never
+  opened.
 - `src/windows/dictation/output.rs`: await the session; on failure with no
   text, fall back to Batch. `cloud` stays `true`, so mode processing and
   `allow_yolo` behave exactly as they do today.
@@ -172,18 +187,33 @@ output worker ───▶ session.wait(3s) ─┬─ Ok(text)  ──▶ existi
 
 - Unit (`src/net/speechmatics/realtime/tests.rs`): `StartRecognition` JSON for
   each model/language/translation combination; event parsing for every message
-  type including unknown ones; accumulator spacing, partial-vs-final, and the
-  translation path; `text()` returning the last partial when no final arrived.
-- Unit (`websocket`): CONNECT request formatting with and without proxy
-  credentials (string-level, no network).
-- Unit (`src/dictation.rs` tests): `live_audio_from` honours `feed_limit`,
-  skips the resampler delay, and returns the clip's remainder after a finish.
-- Loopback integration test: a fake Realtime server on 127.0.0.1 (plain WS, no
-  TLS) drives `Session` through start → audio → partial → final →
-  `EndOfTranscript`, and through a mid-session drop that must report failure
-  with no text so the Batch fallback is chosen.
+  type including unknown ones; accumulator spacing, the language pack's
+  delimiter, partial-vs-committed, and the translation path.
+- Unit (`src/net/speechmatics/websocket/tests.rs`): CONNECT request formatting
+  with and without proxy credentials, base64, the status line a refusal names,
+  and that only a `wss://` address is dialled.
+- Unit (`src/windows/speechmatics/realtime/tests.rs`): a whole conversation
+  against a scripted socket — audio held until `RecognitionStarted`, frames and
+  the release's flush, `ForceEndOfUtterance` and `EndOfStream` with the right
+  sequence number, partials published as they change, a translation session, a
+  server error, a cancel, a server that never starts, and one that never
+  finishes; plus the rule that decides when the Batch API answers.
+- Unit (`src/dictation.rs` tests): what a live stream heard plus the finished
+  clip's remainder is exactly the clip — no gap and no sample fed twice.
 - Manual, with a real key: HUD text while speaking; paste within ~1 s of
-  release; translation pair; airplane-mode fallback to Batch.
+  release; a translation pair; airplane-mode fallback to Batch.
+
+## Verification status
+
+`cargo fmt --all --check` and `cargo clippy --bin hex --all-targets` are clean
+for every file this change adds or touches (the warnings that remain are
+pre-existing `thread_local` lints in files this change does not touch).
+
+The 35 new and existing Speechmatics tests pass. They ran in a scratch crate
+that compiles the same source files, because `cargo test --bin hex` cannot link
+on this machine: `transcribe-cpp-sys` needs the Vulkan SDK (`glslc`), which is
+not installed here. Run `scripts/check net::speechmatics windows::speechmatics
+dictation` on a machine that has it to confirm in-tree.
 
 ## Verification commands
 

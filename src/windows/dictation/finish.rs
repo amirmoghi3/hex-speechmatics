@@ -29,6 +29,8 @@ pub(super) fn submit_capture(
     stop_phrase: Option<String>,
     return_to: Option<crate::windows::paste::CaptureWindow>,
     speechmatics: Option<crate::windows::speechmatics::Config>,
+    mut session: Option<crate::windows::speechmatics::realtime::Session>,
+    fed: usize,
 ) -> Result<Submitted> {
     let mut submitted = Submitted::default();
     let no_speech = |print: Option<PrintReply>| {
@@ -48,6 +50,12 @@ pub(super) fn submit_capture(
         }
         Finish::Transcribe(mut clip) => {
             let audio_ms = clip.duration_ms();
+            // A live session hears the clip's tail here: the capture stopped
+            // feeding it at the release. Its thread asks the server for the
+            // final words, which the job waits for.
+            if let Some(session) = &mut session {
+                session.end(clip.live_audio_from(fed));
+            }
             let stream = clip.take_stream();
             let pause_chunks = clip.take_pause_chunks();
             let samples = clip.into_transcription_samples();
@@ -58,7 +66,16 @@ pub(super) fn submit_capture(
                 } else {
                     config.target.clone()
                 };
-                (DictationTranscript::Speechmatics(config, samples), language)
+                let transcript = match session {
+                    Some(session) => DictationTranscript::SpeechmaticsLive {
+                        config,
+                        session,
+                        samples,
+                    },
+                    // The session never opened: the Batch API answers.
+                    None => DictationTranscript::Speechmatics(config, samples),
+                };
+                (transcript, language)
             } else {
                 let language = engine
                     .held_selection()

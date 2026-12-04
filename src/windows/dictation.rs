@@ -86,7 +86,15 @@ struct Job {
 
 enum DictationTranscript {
     Local(PendingTranscript),
+    /// The Batch API: a clip whose live session never opened.
     Speechmatics(crate::windows::speechmatics::Config, Vec<f32>),
+    /// A live session's words, with the clip beside them for the Batch API to
+    /// transcribe when the session committed nothing.
+    SpeechmaticsLive {
+        config: crate::windows::speechmatics::Config,
+        session: crate::windows::speechmatics::realtime::Session,
+        samples: Vec<f32>,
+    },
 }
 
 enum OutputJob {
@@ -540,6 +548,8 @@ pub fn run(
                 stop_phrase,
                 return_to,
                 speechmatics,
+                session,
+                fed,
             }) = phase.take_finishing()
             else {
                 unreachable!("checked above");
@@ -559,6 +569,8 @@ pub fn run(
                 stop_phrase,
                 return_to,
                 speechmatics,
+                session,
+                fed,
             )?;
             if submitted.digital_silence
                 && reopen_silent_stream(
@@ -818,6 +830,8 @@ pub fn run(
                         stop_phrase: finish_phrase,
                         return_to: active.return_to,
                         speechmatics: active.speechmatics,
+                        session: active.session,
+                        fed: active.fed,
                         context: if capture.would_transcribe(occurred_at) {
                             crate::windows::context::begin_capture(
                                 !active.flavour.raw()
@@ -1062,7 +1076,15 @@ pub fn run(
                     if active.feedback_started && active.speechmatics.is_none() {
                         capture.begin_stream(&engine);
                     }
-                    if let Some(partial) = capture.report_live_text()
+                    // Labs › Speechmatics streams to the Realtime API instead of
+                    // the engine's model, and publishes its own words to the
+                    // plate: its live text needs no Labs › Live text.
+                    let partial = match active.stream_speechmatics(&capture) {
+                        Some(partial) => Some(partial),
+                        None if active.session.is_none() => capture.report_live_text(),
+                        None => None,
+                    };
+                    if let Some(partial) = partial
                         && crate::labs::stop_phrase()
                     {
                         // Labs › Stop phrase: a phrase the model committed, or

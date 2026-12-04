@@ -1,4 +1,5 @@
-//! Windows dictation settings and a per-user credential, outside settings.json.
+//! Windows dictation through Speechmatics: its settings, a per-user credential
+//! outside settings.json, and one live session per dictation ([`realtime`]).
 
 use std::ptr::null_mut;
 use std::sync::RwLock;
@@ -9,9 +10,15 @@ use windows_sys::Win32::Security::Credentials::{
 };
 use zeroize::{Zeroize, Zeroizing};
 
+pub(crate) mod realtime;
+
+use realtime::Recognition;
+
 const TARGET: windows_sys::core::PCWSTR = windows_sys::w!("sphex/Speechmatics");
 const KEY_ERROR: &str = "Could not access the Speechmatics key in Windows Credential Manager.";
 
+/// The model and languages a dictation asks Speechmatics for, read when the
+/// capture starts so a settings change mid-capture cannot split one.
 #[derive(Clone)]
 pub(crate) struct Config {
     pub(crate) model: String,
@@ -45,6 +52,23 @@ pub(crate) fn enabled() -> bool {
 }
 
 impl Config {
+    /// Starts the live session a dictation streams its audio to, or says why it
+    /// could not: no key, or settings the API refuses. A capture that gets an
+    /// error keeps the Batch path.
+    pub(crate) fn start_session(&self) -> Result<realtime::Session, String> {
+        if !enabled() {
+            return Err("Speechmatics is turned off.".into());
+        }
+        crate::net::speechmatics::validated(&self.model, &self.source, &self.target)?;
+        realtime::Session::start(Recognition {
+            model: self.model.clone(),
+            source: self.source.clone(),
+            target: self.target.clone(),
+        })
+    }
+
+    /// Sends a finished clip to the Batch API: what a dictation falls back to
+    /// when its live session committed nothing.
     pub(crate) fn recognize(&self, samples: &[f32]) -> Result<String, String> {
         if !enabled() {
             return Err("Speechmatics was turned off before this dictation was sent.".into());
@@ -66,7 +90,7 @@ pub(crate) fn read_key() -> Result<Option<Zeroizing<String>>, &'static str> {
         };
     }
     // SAFETY: successful CredReadW returns an allocation valid through CredFree.
-    let key = unsafe {
+    unsafe {
         let entry = &*credential;
         let key = if entry.CredentialBlobSize == 0 {
             Ok(None)
@@ -83,8 +107,7 @@ pub(crate) fn read_key() -> Result<Option<Zeroizing<String>>, &'static str> {
         };
         CredFree(credential.cast());
         key
-    };
-    key
+    }
 }
 
 pub(crate) fn save_key(key: &str) -> Result<(), &'static str> {
