@@ -18,7 +18,8 @@ pub(crate) const FRAME_SAMPLES: usize = PARAKEET_SAMPLE_RATE as usize / 10;
 /// The seconds the server waits after a word ends before committing it. The
 /// API allows 0.7 to 4; one second keeps live text moving without cutting
 /// sentences short, and a release commits the rest at once
-/// ([`force_end_of_utterance`]).
+/// ([`force_end_of_utterance`]). Melia 1 and Oak 1 reject it, so they keep the
+/// server's default and rely on that release.
 const MAX_DELAY: f64 = 1.0;
 
 /// What the settings ask one session to recognise.
@@ -33,9 +34,19 @@ pub(crate) struct Request<'a> {
 
 /// The `StartRecognition` that opens a session, validated exactly as the Batch
 /// job's config is, so a combination the API would refuse is caught before a
-/// connection is opened.
+/// connection is opened. Melia 1 and Oak 1 answer a session that names a
+/// property they do not support with an error and a closed socket, so they get
+/// only the three they take.
 pub(crate) fn start_recognition(request: Request<'_>) -> Result<Value, String> {
     super::validated(request.model, request.source, request.target)?;
+    let mut transcription = json!({
+        "model": request.model,
+        "language": request.source,
+        "enable_partials": true,
+    });
+    if !super::multilingual(request.model) {
+        transcription["max_delay"] = json!(MAX_DELAY);
+    }
     let mut message = json!({
         "message": "StartRecognition",
         "audio_format": {
@@ -43,12 +54,7 @@ pub(crate) fn start_recognition(request: Request<'_>) -> Result<Value, String> {
             "encoding": "pcm_f32le",
             "sample_rate": PARAKEET_SAMPLE_RATE,
         },
-        "transcription_config": {
-            "model": request.model,
-            "language": request.source,
-            "enable_partials": true,
-            "max_delay": MAX_DELAY,
-        },
+        "transcription_config": transcription,
     });
     if request.target != "off" {
         message["translation_config"] =

@@ -52,6 +52,28 @@ fn start_recognition_refuses_what_the_batch_job_refuses() {
 }
 
 #[test]
+fn multilingual_models_are_asked_for_only_what_they_take() {
+    // Melia 1 and Oak 1 answer a config that names `max_delay` with an error
+    // and a closed socket, so they get the three properties they support.
+    let melia = start_recognition(request("melia-1", "multi", "off")).unwrap();
+    let config = melia["transcription_config"].as_object().expect("a config");
+    assert_eq!(config.len(), 3, "{config:?}");
+    assert_eq!(melia["transcription_config"]["model"], "melia-1");
+    assert_eq!(melia["transcription_config"]["language"], "multi");
+    assert_eq!(melia["transcription_config"]["enable_partials"], true);
+    assert!(melia["transcription_config"].get("max_delay").is_none());
+
+    let oak = start_recognition(request("oak-1", "multi", "off")).unwrap();
+    assert!(oak["transcription_config"].get("max_delay").is_none());
+
+    // The models that do take a delay keep the short one a dictation wants.
+    for model in ["enhanced", "standard"] {
+        let message = start_recognition(request(model, "en", "off")).unwrap();
+        assert_eq!(message["transcription_config"]["max_delay"], 1.0, "{model}");
+    }
+}
+
+#[test]
 fn a_release_commits_the_utterance_then_ends_the_stream() {
     assert_eq!(force_end_of_utterance()["message"], "ForceEndOfUtterance");
     let end = end_of_stream(7);

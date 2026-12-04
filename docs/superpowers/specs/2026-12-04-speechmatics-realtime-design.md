@@ -69,9 +69,13 @@ Pure logic, no sockets, fully unit-testable.
 
 - `start_recognition(model, source, target) -> Result<Value, String>`:
   `audio_format {type: "raw", encoding: "pcm_f32le", sample_rate: 16000}`,
-  `transcription_config {model, language, enable_partials: true,
-  max_delay: 1.0}` and, when `target != "off"`, `translation_config
-  {target_languages: [target], enable_partials: true}`. Reuses the existing
+  `transcription_config {model, language, enable_partials: true}` and, when
+  `target != "off"`, `translation_config {target_languages: [target],
+  enable_partials: true}`. `max_delay: 1.0` is added only for Standard and
+  Enhanced: Melia 1 and Oak 1 answer a config naming it with
+  `invalid_message` and a closed socket, and they support neither `max_delay`
+  nor translation on Realtime, so they get the three properties they take and
+  rely on `ForceEndOfUtterance` at the release. Reuses the existing
   `job_config` validation (`MODELS`, `LANGUAGES`, `multilingual`,
   `supports_target`) so the settings UI cannot select an unsupported pair.
 - `parse(text) -> Event`: `Started { delimiter }`, `Transcript { text,
