@@ -9,7 +9,6 @@ use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
 use native_tls::{TlsConnector, TlsStream};
-use tungstenite::protocol::WebSocketConfig;
 use tungstenite::{ClientRequestBuilder, Error, Message, WebSocket};
 
 /// How long opening a socket, a tunnel, or the TLS handshake may take.
@@ -59,42 +58,56 @@ impl Connection {
             .map_err(|_| "Could not reach Speechmatics.".to_owned())?;
         let connector =
             TlsConnector::new().map_err(|_| "This computer's secure connection support failed.")?;
-        let mut tls = connector.connect(host.as_str(), stream).map_err(|_| {
+        let tls = connector.connect(host.as_str(), stream).map_err(|_| {
             "The secure connection to Speechmatics failed or its certificate isn't trusted."
                 .to_owned()
         })?;
-        // The handshake above is done, so nothing has to block from here on:
-        // the session thread polls instead.
-        tls.get_mut()
-            .set_nonblocking(true)
-            .map_err(|_| "Could not reach Speechmatics.".to_owned())?;
         let uri = parsed.as_str().parse().map_err(|_| {
             "Speechmatics' Realtime address is not one this computer can use.".to_owned()
         })?;
         let request =
             ClientRequestBuilder::new(uri).with_header("Authorization", format!("Bearer {key}"));
-        let (socket, _) = tungstenite::client::client_with_config(request, tls, Some(config()))
-            .map_err(handshake_failure)?;
+        // Both handshakes run on a blocking socket, so neither can be
+        // interrupted half-way through.
+        let (mut socket, _) =
+            tungstenite::client::client(request, tls).map_err(handshake_failure)?;
+        // Nothing has to block from here on: the session thread polls instead,
+        // so sending audio never waits on a transcript and reading one never
+        // waits on audio.
+        socket
+            .get_mut()
+            .get_mut()
+            .set_nonblocking(true)
+            .map_err(|_| "Could not reach Speechmatics.".to_owned())?;
         Ok(Self { socket })
     }
 
-    /// Writes a message, waiting for a socket that is briefly full.
+    /// Writes a message, waiting for a socket that is briefly full. A
+    /// non-blocking socket can refuse the write or the flush; tungstenite keeps
+    /// whatever it could not send, so flushing again finishes it.
     fn send(&mut self, message: Message) -> Result<(), String> {
-        self.socket.write(message).map_err(describe)?;
+        if let Err(error) = self.socket.write(message)
+            && !blocked(&error)
+        {
+            return Err(describe(error));
+        }
         let deadline = Instant::now() + WRITE_TIMEOUT;
         loop {
             match self.socket.flush() {
                 Ok(()) => return Ok(()),
-                Err(Error::Io(error))
-                    if error.kind() == std::io::ErrorKind::WouldBlock
-                        && Instant::now() < deadline =>
-                {
+                Err(error) if blocked(&error) && Instant::now() < deadline => {
                     std::thread::sleep(WRITE_RETRY);
                 }
                 Err(error) => return Err(describe(error)),
             }
         }
     }
+}
+
+/// Whether an error is only "the socket would block", which a poll takes as
+/// "nothing yet" and a write as "try again".
+fn blocked(error: &Error) -> bool {
+    matches!(error, Error::Io(io) if io.kind() == std::io::ErrorKind::WouldBlock)
 }
 
 impl Socket for Connection {
@@ -106,7 +119,7 @@ impl Socket for Connection {
                 Ok(None)
             }
             Ok(Message::Close(_)) => Err("Speechmatics closed the session.".into()),
-            Err(Error::Io(error)) if error.kind() == std::io::ErrorKind::WouldBlock => Ok(None),
+            Err(error) if blocked(&error) => Ok(None),
             Err(error) => Err(describe(error)),
         }
     }
@@ -123,12 +136,6 @@ impl Socket for Connection {
         let _ = self.socket.close(None);
         let _ = self.socket.flush();
     }
-}
-
-/// Frames a session reads and writes: audio is small, and a transcript is
-/// smaller, so the defaults are far more than enough.
-fn config() -> WebSocketConfig {
-    WebSocketConfig::default()
 }
 
 /// A TCP connection to `host:port`, through the computer's proxy when it has
