@@ -7,9 +7,12 @@
 //! state for a later capture.
 
 use crate::control::PrintReply;
-use crate::dictation::{DictationFlavour, ReleaseWait};
+use crate::dictation::live_text::Publisher;
+use crate::dictation::{DictationCapture, DictationFlavour, ReleaseWait};
+use crate::transcription::engine::Partial;
 use crate::windows::context::PendingContext;
 use crate::windows::paste::CaptureWindow;
+use crate::windows::speechmatics::realtime::Session;
 use crate::windows::speechmatics::{self, Config};
 
 /// A hotkey press accepted while the microphone is not delivering yet;
@@ -29,11 +32,72 @@ pub(super) struct ActiveCapture {
     /// if the desktop or a taskbar is in front instead.
     pub(super) return_to: Option<CaptureWindow>,
     pub(super) speechmatics: Option<Config>,
+    /// Labs › Speechmatics: the live session this capture streams to, opened
+    /// once the hold counts. `None` with the lab off, and `None` again when
+    /// opening it failed, which leaves the dictation to the Batch API.
+    pub(super) session: Option<Session>,
+    /// Clip samples, in final-clip coordinates, the session has been fed.
+    pub(super) fed: usize,
+    /// A session was already asked for, so a failure is not retried on every
+    /// audio chunk.
+    pub(super) live_tried: bool,
+    /// The HUD's live-text plate, held while this capture shows words and
+    /// dropped with it, which clears them.
+    pub(super) live_text: Option<Publisher>,
     pub(super) feedback_started: bool,
     /// Whether this capture's start tone already played on its press.
     pub(super) start_tone_played: bool,
     /// Labs › Stop phrase: this capture's detector, fresh for every capture.
     pub(super) stop_phrase: crate::dictation::stop_phrase::Detector,
+}
+
+impl ActiveCapture {
+    /// Streams the capture's audio to this dictation's Speechmatics session,
+    /// opening the session on the first call after the hold counts, and returns
+    /// the words it heard since the last call — published to the HUD's plate,
+    /// which a Speechmatics dictation shows without Labs › Live text.
+    ///
+    /// The capture loop never waits on a session: audio one cannot take is not
+    /// counted as fed, so the submission can hand the whole clip to the Batch
+    /// API instead of paste a dictation with a gap in it.
+    pub(super) fn stream_speechmatics(&mut self, capture: &DictationCapture) -> Option<Partial> {
+        if !self.feedback_started || self.speechmatics.is_none() {
+            return None;
+        }
+        if self.session.is_none() && !self.live_tried {
+            self.live_tried = true;
+            match self
+                .speechmatics
+                .as_ref()
+                .expect("checked above")
+                .start_session()
+            {
+                Ok(session) => self.session = Some(session),
+                // Say once why no words will show; the Batch API answers.
+                Err(failure) => {
+                    tracing::info!(failure, "Speechmatics dictation will use the Batch API")
+                }
+            }
+        }
+        let fed = self.fed;
+        let fresh = capture.live_audio_from(fed);
+        let taken = match self.session.as_mut() {
+            Some(session) => {
+                if session.feed(fresh) {
+                    fresh.len()
+                } else {
+                    0
+                }
+            }
+            None => 0,
+        };
+        self.fed += taken;
+        let partial = self.session.as_mut().and_then(Session::take_partial)?;
+        self.live_text
+            .get_or_insert_with(Publisher::new)
+            .show(&partial);
+        Some(partial)
+    }
 }
 
 /// A release whose capture is still collecting its post-release tail.
@@ -49,6 +113,11 @@ pub(super) struct Finishing {
     /// The window in front when the capture started.
     pub(super) return_to: Option<CaptureWindow>,
     pub(super) speechmatics: Option<Config>,
+    /// Labs › Speechmatics: the capture's live session, which the submission
+    /// hands the clip's tail.
+    pub(super) session: Option<Session>,
+    /// Clip samples the session was fed before the release.
+    pub(super) fed: usize,
 }
 
 /// The shortcut/command capture's lifecycle on the Windows listener loop.
@@ -101,6 +170,10 @@ impl CapturePhase {
             by_shortcut,
             return_to,
             speechmatics: speechmatics::config(),
+            session: None,
+            fed: 0,
+            live_tried: false,
+            live_text: None,
             feedback_started,
             start_tone_played,
             stop_phrase: crate::dictation::stop_phrase::Detector::new(),
@@ -138,6 +211,10 @@ impl CapturePhase {
             by_shortcut: pending.by_shortcut,
             return_to: pending.return_to,
             speechmatics: pending.speechmatics,
+            session: None,
+            fed: 0,
+            live_tried: false,
+            live_text: None,
             feedback_started,
             start_tone_played: feedback_started,
             stop_phrase: crate::dictation::stop_phrase::Detector::new(),
@@ -169,7 +246,9 @@ impl CapturePhase {
 
     /// Re-arms a tentative `Recording` whose stream failed before the hold
     /// threshold, preserving `flavour`, `by_shortcut`, and `return_to` while
-    /// resetting tone/feedback state.
+    /// resetting tone/feedback state. A Speechmatics session the tentative
+    /// capture opened is dropped here, which cancels it: the promoted capture
+    /// opens its own.
     pub(super) fn rearm_recording(&mut self) {
         let active = match std::mem::replace(self, Self::Idle) {
             Self::Recording(active) => active,
@@ -226,7 +305,6 @@ impl CapturePhase {
 mod tests {
     use super::*;
     use crate::audio::CaptureInstant;
-    use crate::dictation::DictationCapture;
 
     #[test]
     fn cancel_and_finish_clear_return_to_and_start_tone() {
@@ -254,6 +332,8 @@ mod tests {
             stop_phrase: None,
             return_to: active.return_to,
             speechmatics: active.speechmatics,
+            session: active.session,
+            fed: active.fed,
         });
         assert!(phase.is_finishing());
         assert!(!phase.is_recording());
@@ -303,6 +383,8 @@ mod tests {
             stop_phrase: None,
             return_to: window,
             speechmatics: None,
+            session: None,
+            fed: 0,
         }
     }
 

@@ -47,8 +47,11 @@ own API key, with no local speech model download.
    language**. Leave **Target language** set to **Off** for dictation, or choose
    a supported language for translation. **Melia 1** and **Oak 1** transcribe
    multilingual audio without requiring a source-language selection.
-5. Try your dictation shortcut in a text editor. When you finish speaking,
-   sphex sends the clip to Speechmatics and pastes the result.
+5. Try your dictation shortcut in a text editor. While you speak, sphex streams
+   the audio to Speechmatics and shows the words on the dictation indicator;
+   when you let go, the transcription or translation is pasted right away. If a
+   live session drops before it hears anything, sphex sends the finished clip to
+   the Speechmatics Batch API instead, so the dictation is not lost.
 
 ## Speechmatics language support
 

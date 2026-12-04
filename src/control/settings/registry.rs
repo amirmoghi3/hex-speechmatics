@@ -678,7 +678,7 @@ pub(super) const KEYS: &[Key] = &[
     key(
         "labs.speechmatics",
         Kind::Bool,
-        "Labs: send completed Windows dictation audio to Speechmatics",
+        "Labs: stream Windows dictation to Speechmatics as it is spoken, show its words live, and paste the text on release",
     ),
     key(
         "labs.speechmatics_model",

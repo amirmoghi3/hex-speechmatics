@@ -176,6 +176,10 @@ wgpu = { version = "30", default-features = false, features = ["std", "parking_l
 [target.'cfg(target_os = "windows")'.dependencies]
 arboard = { version = "3.6.1", default-features = false, features = ["image-data"] }
 winreg = "0.55.0"
+# Labs › Speechmatics realtime dictation: a WebSocket to the Realtime API, over
+# the platform's TLS (`native-tls`, as `net` uses) and the computer's proxy.
+native-tls = "0.2.18"
+tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
 windows-sys = { version = "0.61.2", features = [
   "Win32_Foundation",
   "Win32_Globalization",

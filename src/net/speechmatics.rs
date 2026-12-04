@@ -1,9 +1,14 @@
-//! Completed dictation clips sent to the Speechmatics Batch API.
+//! Speechmatics: dictation audio sent to the Realtime API as it is spoken
+//! ([`realtime`], over [`websocket`]), and the Batch API for a clip a session
+//! could not transcribe.
 
 use std::io::{Cursor, Write};
 use std::time::Duration;
 
 use serde_json::{Value, json};
+
+pub(crate) mod realtime;
+pub(crate) mod websocket;
 
 const JOBS: &str = "https://eu1.asr.api.speechmatics.com/v2/jobs/";
 const TRANSLATION_LANGUAGES: &str = "bg ca cmn cs da de el es et fi fr gl hi hr hu id it ja ko lt lv ms nl no pl pt ro ru sk sl sv tr uk vi";
@@ -90,7 +95,11 @@ pub(crate) fn supports_target(model: &str, source: &str, target: &str) -> bool {
                 || (source == "no" && target == "nn")))
 }
 
-fn job_config(model: &str, source: &str, target: &str) -> Result<Value, String> {
+/// Whether these settings describe a recognition the API accepts: a model it
+/// knows, a source language that model takes (Melia 1 and Oak 1 only `multi`),
+/// and a translation pair it supports. Both the Batch job and a Realtime
+/// session check it before they contact the API.
+pub(crate) fn validated(model: &str, source: &str, target: &str) -> Result<(), String> {
     if !MODELS.contains(&model) {
         return Err("Choose a Speechmatics model in Settings › Labs.".into());
     }
@@ -103,15 +112,20 @@ fn job_config(model: &str, source: &str, target: &str) -> Result<Value, String> 
             "Choose a valid Speechmatics source language. Melia 1 and Oak 1 use multi.".into(),
         );
     }
-    let mut config = json!({
-        "type": "transcription",
-        "transcription_config": {"model": model, "language": source},
-    });
     if !supports_target(model, source, target) {
         return Err(
             "Speechmatics does not support this model and translation language pair.".into(),
         );
     }
+    Ok(())
+}
+
+fn job_config(model: &str, source: &str, target: &str) -> Result<Value, String> {
+    validated(model, source, target)?;
+    let mut config = json!({
+        "type": "transcription",
+        "transcription_config": {"model": model, "language": source},
+    });
     if target != "off" {
         config["translation_config"] = json!({"target_languages": [target]});
     }

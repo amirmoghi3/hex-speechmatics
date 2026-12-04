@@ -417,7 +417,7 @@ impl Feature {
                 "Show Hex's classic slim red recording bar instead of the dot indicator"
             }
             Self::Speechmatics => {
-                "Send completed dictation audio to Speechmatics for transcription or translation"
+                "Stream dictation to Speechmatics as you speak: the words show while you talk, and the transcription or translation is pasted the moment you let go"
             }
         }
     }

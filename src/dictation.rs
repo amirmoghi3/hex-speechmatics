@@ -311,6 +311,13 @@ impl DictationClip {
         self.stream.take()
     }
 
+    /// The clip's audio from `start` in final-clip coordinates: everything a
+    /// stream that read [`DictationCapture::live_audio_from`] has not seen,
+    /// the release's tail included.
+    pub fn live_audio_from(&self, start: usize) -> &[f32] {
+        &self.samples[start.min(self.samples.len())..]
+    }
+
     /// Takes the clip's background pause-chunk encoder, if one ran.
     pub fn take_pause_chunks(&mut self) -> Option<PauseChunks> {
         self.pause_chunks.take().map(|chunks| *chunks)
@@ -1310,17 +1317,28 @@ impl DictationCapture {
             .map(|recording| recording.started_at)
     }
 
-    /// 16 kHz audio recorded so far, from `start` in final-clip coordinates.
+    /// 16 kHz audio recorded so far, from `start` in final-clip coordinates and
+    /// never past the limit a finish set, for a live stream of its own (Labs ›
+    /// Speechmatics streams to the Realtime API instead of the engine's model).
     /// The resampler's tail is only flushed by finishing, so the clip may end
-    /// slightly later than what this has returned.
-    #[cfg(test)]
-    pub fn recorded_from(&self, start: usize) -> &[f32] {
+    /// slightly later than what this has returned;
+    /// [`DictationClip::live_audio_from`] hands over the rest.
+    pub fn live_audio_from(&self, start: usize) -> &[f32] {
         let Some(recording) = &self.recording else {
             return &[];
         };
         let delay = recording.resampler.as_ref().map_or(0, Fft::output_delay);
-        let available = &recording.samples[delay.min(recording.samples.len())..];
-        &available[start.min(available.len())..]
+        let recorded = &recording.samples[delay.min(recording.samples.len())..];
+        let available = recording
+            .feed_limit
+            .map_or(recorded.len(), |limit| limit.min(recorded.len()));
+        &recorded[start.min(available)..available]
+    }
+
+    /// 16 kHz audio recorded so far, from `start` in final-clip coordinates.
+    #[cfg(test)]
+    pub fn recorded_from(&self, start: usize) -> &[f32] {
+        self.live_audio_from(start)
     }
 
     /// Whether the active recording has passed the hold threshold (or never
@@ -1604,6 +1622,43 @@ mod tests {
             assert!(streamed.len() <= clip.len(), "rate {rate}");
             assert!(clip.len() - streamed.len() < 1_024, "rate {rate}");
             assert_eq!(&clip[..streamed.len()], &streamed[..], "rate {rate}");
+        }
+    }
+
+    #[test]
+    fn a_live_stream_and_a_clips_remainder_cover_the_clip_exactly() {
+        // What Labs › Speechmatics streams while a capture runs, plus what the
+        // finished clip hands over at the release, is the clip: no gap and no
+        // sample fed twice.
+        for rate in [16_000, 48_000] {
+            let mut capture = DictationCapture::new(rate);
+            let origin = CaptureInstant::from_nanos(1_000_000_000);
+            capture.start(origin);
+            let source: Vec<f32> = (0..rate as usize * 2)
+                .map(|index| (index as f32 * 0.021).sin() * 0.3)
+                .collect();
+            let mut streamed = Vec::new();
+            for (index, block) in source.chunks(480).enumerate() {
+                let through = origin + crate::audio::duration_for_frames((index + 1) * 480, rate);
+                capture.ingest(block, through);
+                let fresh = capture.live_audio_from(streamed.len()).to_vec();
+                streamed.extend(fresh);
+            }
+            let released = origin + Duration::from_secs(2);
+            // A release caps the live stream at the shortest tail, so audio
+            // captured while the tail decides arrives from the clip instead.
+            capture.limit_stream_to(released, POST_RELEASE_TAIL);
+            streamed.extend(capture.live_audio_from(streamed.len()));
+            let before_finish = streamed.len();
+            let Finish::Transcribe(clip) = capture.finish_with_tail(released, POST_RELEASE_TAIL)
+            else {
+                panic!("a two-second hold transcribes");
+            };
+            let remainder = clip.live_audio_from(before_finish).to_vec();
+            let samples = clip.into_transcription_samples();
+            let mut heard = streamed;
+            heard.extend(remainder);
+            assert_eq!(heard, samples, "rate {rate}");
         }
     }
 

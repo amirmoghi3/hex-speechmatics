@@ -217,7 +217,7 @@ impl Partials {
     }
 
     /// The latest partial when it is newer than `seen`, which it advances.
-    fn newer_than(&self, seen: &mut u64) -> Option<Partial> {
+    pub(crate) fn newer_than(&self, seen: &mut u64) -> Option<Partial> {
         let published = self.0.lock().unwrap_or_else(|error| error.into_inner());
         if published.seq <= *seen {
             return None;

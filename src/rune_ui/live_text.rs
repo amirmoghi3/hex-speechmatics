@@ -198,6 +198,19 @@ pub(crate) fn refollow_pointer() {
 /// appears, so it may read the screen.
 pub(crate) type Place = fn() -> Spot;
 
+/// Whether a Speechmatics session will publish words to the plate: on Windows
+/// with Labs › Speechmatics on, its dictations stream live and show what they
+/// hear, so the plate is prewarmed for them too.
+#[cfg(target_os = "windows")]
+fn speechmatics_publishes() -> bool {
+    crate::windows::speechmatics::enabled()
+}
+
+#[cfg(not(target_os = "windows"))]
+fn speechmatics_publishes() -> bool {
+    false
+}
+
 /// Adds the plate to the app. It shows while a dictation publishes its text
 /// (Labs › Live text) or while a failure notice explains a failed dictation
 /// (Labs › Failure notices), applied at once. On macOS it's always prewarmed,
@@ -219,7 +232,10 @@ pub(crate) fn install<S: 'static>(app: &mut rune::App<S>, place: Place) {
     .options(OverlayOptions {
         prewarm: cfg!(target_os = "macos")
             || crate::labs::live_text()
-            || crate::labs::failure_notices(),
+            || crate::labs::failure_notices()
+            // Labs › Speechmatics shows the plate's words as its session hears
+            // them, with or without Labs › Live text.
+            || speechmatics_publishes(),
         #[cfg(not(target_os = "macos"))]
         display: crate::rune_hud::display(),
         ..Default::default()
